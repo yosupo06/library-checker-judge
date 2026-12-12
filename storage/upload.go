@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -167,9 +168,8 @@ func version(base, root string) (string, error) {
 }
 
 // overallVersion computes the v4 OverallVersion.
-// It includes TestCaseVersion and the content hash of all files under:
-//   - root/common/** (files only)
-//   - base/** (the entire problem dir; files only)
+// It includes TestCaseVersion, tracked common/problem files, and a generated
+// Function grader if present.
 func overallVersion(base, root string) (string, error) {
 	hashes := []string{}
 
@@ -179,7 +179,7 @@ func overallVersion(base, root string) (string, error) {
 		hashes = append(hashes, h)
 	}
 
-	commonFiles, problemFiles, err := gitTrackedFiles(base, root)
+	commonFiles, problemFiles, err := publicFiles(base, root)
 	if err != nil {
 		return "", err
 	}
@@ -308,7 +308,7 @@ func (p UploadTarget) UploadPublicFilesV3(client Client) error {
 }
 
 func (p UploadTarget) UploadPublicFilesV4(client Client) error {
-	commonFiles, problemFiles, err := gitTrackedFiles(p.Base, p.Root)
+	commonFiles, problemFiles, err := publicFiles(p.Base, p.Root)
 	if err != nil {
 		return err
 	}
@@ -347,7 +347,7 @@ func (p UploadTarget) UploadPublicFilesV4(client Client) error {
 	return nil
 }
 
-func gitTrackedFiles(base, root string) ([]string, []string, error) {
+func publicFiles(base, root string) ([]string, []string, error) {
 	relProblemDir, err := filepath.Rel(root, base)
 	if err != nil {
 		return nil, nil, err
@@ -374,6 +374,15 @@ func gitTrackedFiles(base, root string) ([]string, []string, error) {
 		if p == relProblemDir || strings.HasPrefix(p, relProblemDir+"/") {
 			problemFiles = append(problemFiles, p)
 			continue
+		}
+	}
+	// Function graders may be generated before upload, like params.h.
+	grader := relProblemDir + "/grader/grader.cpp"
+	if !slices.Contains(problemFiles, grader) {
+		if _, err := os.Stat(path.Join(root, grader)); err == nil {
+			problemFiles = append(problemFiles, grader)
+		} else if !os.IsNotExist(err) {
+			return nil, nil, err
 		}
 	}
 	return commonFiles, problemFiles, nil
